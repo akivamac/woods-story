@@ -1,0 +1,1492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <title>One Year in the Wild</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #fafafa; filter: grayscale(1) contrast(1.2); }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useCallback } = React;
+
+    const STYLES = `
+@import url('https://fonts.googleapis.com/css2?family=Fredoka+One&family=Nunito:wght@400;700;800;900&display=swap');
+@keyframes bounce  { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-14px)} }
+@keyframes float   { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }
+@keyframes pulse   { 0%,100%{transform:scale(1)} 50%{transform:scale(1.1)} }
+@keyframes twinkle { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.3;transform:scale(.7)} }
+@keyframes fadeIn  { from{opacity:0;transform:translateY(14px)} to{opacity:1;transform:translateY(0)} }
+@keyframes pop     { 0%{transform:scale(0) rotate(-10deg)} 60%{transform:scale(1.3)} 100%{transform:scale(1)} }
+@keyframes shake   { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-10px)} 75%{transform:translateX(10px)} }
+@keyframes starFly { 0%{transform:scale(0) rotate(0);opacity:1} 100%{transform:scale(3) rotate(200deg);opacity:0} }
+@keyframes wiggle  { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-10deg)} 75%{transform:rotate(10deg)} }
+@keyframes drift   { 0%,100%{transform:translateX(0)} 50%{transform:translateX(12px)} }
+@keyframes sway    { 0%,100%{transform:rotate(-5deg)} 50%{transform:rotate(5deg)} }
+@keyframes fall    { 0%{transform:translateY(-10px) rotate(0);opacity:1} 100%{transform:translateY(200px) rotate(180deg);opacity:0} }
+.a-bounce  { animation: bounce  1.2s ease-in-out infinite }
+.a-float   { animation: float   2.5s ease-in-out infinite }
+.a-pulse   { animation: pulse   2s   ease-in-out infinite }
+.a-twinkle { animation: twinkle 1.8s ease-in-out infinite }
+.a-fadeIn  { animation: fadeIn  0.4s ease-out }
+.a-pop     { animation: pop     0.35s ease-out }
+.a-shake   { animation: shake   0.35s ease-out }
+.a-wiggle  { animation: wiggle  0.5s ease-in-out infinite }
+.a-drift   { animation: drift   3s   ease-in-out infinite }
+.a-sway    { animation: sway    1.5s ease-in-out infinite }
+.a-fall    { animation: fall    3s   ease-in-out infinite }
+`;
+
+    const LESSON_BOX = (text, dark) => (
+      <div style={{
+        background: dark ? 'rgba(255,249,196,0.15)' : 'rgba(255,249,196,0.9)',
+        border: `2px solid ${dark ? 'rgba(255,249,196,0.4)' : '#f9a825'}`,
+        borderRadius: 12, padding: '8px 12px', marginTop: 10,
+        fontSize: 15, fontWeight: 700, color: dark ? '#fff9c4' : '#5d4037',
+        fontFamily: 'Nunito', textAlign: 'center', lineHeight: 1.5,
+      }}>
+        🦊 {text}
+      </div>
+    );
+
+    let _ctx = null;
+    function sound(type) {
+      try {
+        if (!_ctx) _ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const note = (f, t, d, v = 0.25, wave = 'sine') => {
+          const o = _ctx.createOscillator(), g = _ctx.createGain();
+          o.type = wave;
+          o.connect(g); g.connect(_ctx.destination);
+          o.frequency.value = f;
+          g.gain.setValueAtTime(0, _ctx.currentTime + t);
+          g.gain.linearRampToValueAtTime(v, _ctx.currentTime + t + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.001, _ctx.currentTime + t + d);
+          o.start(_ctx.currentTime + t);
+          o.stop(_ctx.currentTime + t + d + 0.05);
+        };
+        if (type === 'tap')    note(440, 0, 0.08, 0.4);
+        if (type === 'ok')     { note(523,0,.2,0.5); note(659,.1,.2,0.5); note(784,.2,.3,0.5); }
+        if (type === 'no')     { note(220,0,.15,0.5); note(165,.15,.2,0.5); }
+        if (type === 'win')    [523,659,784,1047].forEach((f,i) => note(f,i*.13,.4,0.6));
+        if (type === 'page')   { note(392,0,.12,0.35); note(523,.1,.18,0.35); }
+        if (type === 'neigh')  { note(440,0,.1,.4); note(330,.12,.2,.4); note(262,.32,.3,.3); }
+        if (type === 'splash') { [800,600,400,300].forEach((f,i) => note(f,i*.04,.12,.5)); }
+        if (type === 'horn')   { note(196,0,.3,.5,'square'); note(247,.25,.3,.4,'square'); note(196,.5,.5,.5,'square'); }
+        if (type === 'wind')   { [200,180,160,140].forEach((f,i) => note(f,i*.1,.3,.3,'sawtooth')); }
+      } catch(e) {}
+    }
+
+    function playSong() {
+      try {
+        if (!_ctx) _ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const ctx = _ctx;
+        const note = (f, t, d, v = 0.45) => {
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = 'triangle';
+          o.connect(g); g.connect(ctx.destination);
+          o.frequency.value = f;
+          g.gain.setValueAtTime(0, ctx.currentTime + t);
+          g.gain.linearRampToValueAtTime(v, ctx.currentTime + t + 0.03);
+          g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + d);
+          o.start(ctx.currentTime + t);
+          o.stop(ctx.currentTime + t + d + 0.05);
+        };
+        [[659,0,.22],[784,.25,.22],[659,.5,.22],[523,.75,.22],
+         [587,1.05,.22],[659,1.3,.45],[784,1.95,.22],[784,2.2,.22],
+         [880,2.45,.22],[784,2.7,.22],[659,2.95,.45],[523,3.6,.22],
+         [659,3.85,.22],[784,4.1,.22],[1047,4.4,.9,.55]
+        ].forEach(([f,t,d,v])=>note(f,t,d,v));
+      } catch(e) {}
+    }
+
+    const STARS = ['⭐','🌟','✨','💫','🎉','🎊'];
+    function Confetti({ on }) {
+      if (!on) return null;
+      return (
+        <div style={{position:'fixed',inset:0,pointerEvents:'none',zIndex:999,overflow:'hidden'}}>
+          {Array.from({length:24},(_,i) => (
+            <span key={i} style={{position:'absolute',
+              left:`${5+(i*4.1)%90}%`,top:`${10+(i*7.3)%75}%`,
+              fontSize:`${18+(i%3)*8}px`,
+              animation:`starFly ${.7+(i%5)*.1}s ease-out ${(i%8)*.05}s forwards`}}>
+              {STARS[i%6]}
+            </span>
+          ))}
+        </div>
+      );
+    }
+
+    function MatchGame({ onComplete, pairs }) {
+      const P = pairs || [{word:'Fox',emoji:'🦊'},{word:'Deer',emoji:'🦌'},{word:'Tree',emoji:'🌲'}];
+      const [emojis] = useState(() => [...P.map(p=>p.emoji)].sort(()=>Math.random()-.5));
+      const [sel, setSel] = useState(null);
+      const [mw, setMw] = useState({}); const [me, setMe] = useState({});
+      const [bad, setBad] = useState(null); const [win, setWin] = useState(false);
+      const tapWord = i => { if (!mw[i]) { sound('tap'); setSel(i); } };
+      const tapEmoji = j => {
+        if (sel==null||me[j]) return;
+        if (emojis[j]===P[sel].emoji) {
+          sound('ok');
+          const nm={...mw,[sel]:true},ne={...me,[j]:true};
+          setMw(nm); setMe(ne); setSel(null);
+          if (Object.keys(nm).length===P.length) { setWin(true); sound('win'); setTimeout(onComplete,1500); }
+        } else { sound('no'); setBad({w:sel,e:j}); setTimeout(()=>{setBad(null);setSel(null);},400); }
+      };
+      return (
+        <div style={{fontFamily:'Nunito'}}>
+          <Confetti on={win}/>
+          <p style={{textAlign:'center',fontSize:19,fontWeight:800,color:'#5d4037',marginBottom:16}}>Tap a word, then its picture! 🎯</p>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
+            <div style={{display:'flex',flexDirection:'column',gap:10}}>
+              {P.map((p,i)=>(
+                <button key={i} onClick={()=>tapWord(i)} className={bad&&bad.w===i?'a-shake':''}
+                  style={{padding:'16px',fontSize:22,fontWeight:900,fontFamily:'Fredoka One,cursive',
+                    borderRadius:14,border:`3px solid ${sel===i?'#ff7043':'#ddd'}`,
+                    background:mw[i]?'#c8e6c9':sel===i?'#fff3e0':'#fff',
+                    opacity:mw[i]?.5:1,cursor:mw[i]?'default':'pointer'}}>
+                  {mw[i]?'✓':p.word}
+                </button>
+              ))}
+            </div>
+            <div style={{display:'flex',flexDirection:'column',gap:10}}>
+              {emojis.map((e,j)=>(
+                <button key={j} onClick={()=>tapEmoji(j)}
+                  className={bad&&bad.e===j?'a-shake':me[j]?'':'a-float'}
+                  style={{padding:'10px',fontSize:46,borderRadius:14,border:'3px solid #ddd',
+                    background:me[j]?'#c8e6c9':'#fff',opacity:me[j]?.5:1,
+                    cursor:me[j]?'default':'pointer',animationDelay:`${j*.3}s`}}>
+                  {me[j]?'✓':e}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function SpellGame({ onComplete, word }) {
+      const W = word || 'CAMP';
+      const extras = 'XZBTKJQVDGHRY'.split('').filter(l=>!W.includes(l)).slice(0,8-W.length);
+      const [letters] = useState(()=>[...W.split(''),...extras].sort(()=>Math.random()-.5));
+      const [typed, setTyped] = useState([]);
+      const [shake, setShake] = useState(null); const [win, setWin] = useState(false);
+      const prog = typed.length;
+      const tap = (letter,idx) => {
+        if (typed.includes(idx)) return;
+        if (letter===W[prog]) {
+          sound('ok'); const nt=[...typed,idx]; setTyped(nt);
+          if (nt.length===W.length) { setWin(true); sound('win'); setTimeout(onComplete,1500); }
+        } else { sound('no'); setShake(idx); setTimeout(()=>setShake(null),400); }
+      };
+      const icons = {CAMP:'🏕️',FIRE:'🔥',SNOW:'❄️',BOAT:'⛵',HOME:'🏠',TRAIN:'🚂',COLD:'🥶',LEAF:'🍃',MOSS:'🌿'};
+      const icon = icons[W] || '🌟';
+      return (
+        <div style={{fontFamily:'Nunito'}}>
+          <Confetti on={win}/>
+          <p style={{textAlign:'center',fontSize:19,fontWeight:800,color:'#5d4037',marginBottom:10}}>
+            Tap the letters to spell: <span style={{fontFamily:'Fredoka One',fontSize:26,color:'#e65100',marginLeft:8}}>{W}</span> {icon}
+          </p>
+          <div style={{display:'flex',justifyContent:'center',gap:10,marginBottom:18}}>
+            {W.split('').map((letter,i)=>(
+              <div key={i} style={{width:52,height:52,borderRadius:10,
+                border:`3px solid ${i<prog?'#66bb6a':'#ccc'}`,
+                background:i<prog?'#e8f5e9':'#fafafa',
+                display:'flex',alignItems:'center',justifyContent:'center',
+                fontSize:28,fontWeight:900,fontFamily:'Fredoka One,cursive',
+                color:i<prog?'#2e7d32':'#bbb',transition:'all .3s'}}>
+                {i<prog?letter:'_'}
+              </div>
+            ))}
+          </div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:8}}>
+            {letters.map((l,i)=>(
+              <button key={i} onClick={()=>tap(l,i)} className={shake===i?'a-shake':''}
+                style={{padding:'14px',fontSize:24,fontWeight:900,fontFamily:'Fredoka One,cursive',
+                  borderRadius:12,border:'3px solid #ddd',
+                  background:typed.includes(i)?'#e8f5e9':'#fff',
+                  color:typed.includes(i)?'#66bb6a':'#5d4037',
+                  opacity:typed.includes(i)?.4:1,cursor:'pointer'}}>
+                {typed.includes(i)?'✓':l}
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function PickGame({ onComplete, items }) {
+      const ITEMS = items || [{name:'Apple',emoji:'🍎'},{name:'Nuts',emoji:'🌰'},{name:'Berries',emoji:'🫐'}];
+      const [picked, setPicked] = useState([]); const [pop, setPop] = useState(null); const [win, setWin] = useState(false);
+      const tap = i => {
+        if (picked.includes(i)) return;
+        sound('ok'); setPop(i);
+        setTimeout(()=>{
+          const np=[...picked,i]; setPicked(np); setPop(null);
+          if (np.length===ITEMS.length) { setWin(true); sound('win'); setTimeout(onComplete,1500); }
+        },350);
+      };
+      return (
+        <div style={{fontFamily:'Nunito'}}>
+          <Confetti on={win}/>
+          <p style={{textAlign:'center',fontSize:19,fontWeight:800,color:'#5d4037',marginBottom:8}}>Tap each item! 🧺</p>
+          <p style={{textAlign:'center',fontSize:14,color:'#8d6e63',marginBottom:16}}>Got: {picked.length} / {ITEMS.length}</p>
+          <div style={{display:'grid',gridTemplateColumns:`repeat(${Math.min(ITEMS.length,3)},1fr)`,gap:12}}>
+            {ITEMS.map((item,i)=>(
+              <button key={i} onClick={()=>tap(i)}
+                className={pop===i?'a-pop':picked.includes(i)?'':'a-bounce'}
+                style={{padding:'16px 8px',fontSize:48,borderRadius:16,
+                  border:`3px solid ${picked.includes(i)?'#66bb6a':'#ddd'}`,
+                  background:picked.includes(i)?'#c8e6c9':'#fff',
+                  cursor:'pointer',display:'flex',flexDirection:'column',alignItems:'center',gap:4,
+                  animationDelay:`${i*.2}s`}}>
+                <span>{picked.includes(i)?'✓':item.emoji}</span>
+                <span style={{fontSize:13,fontWeight:700,color:'#8d6e63'}}>{item.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function BuildGame({ onComplete, steps }) {
+      const S = steps || [{label:'Sticks',emoji:'🪵'},{label:'Branches',emoji:'🌿'},{label:'Roof',emoji:'⛺'},{label:'Camp!',emoji:'🏕️'}];
+      const [step, setStep] = useState(0); const [win, setWin] = useState(false);
+      const tap = () => {
+        sound('ok');
+        if (step>=S.length-1) { setWin(true); sound('win'); setTimeout(onComplete,1500); }
+        else setStep(s=>s+1);
+      };
+      return (
+        <div style={{fontFamily:'Nunito'}}>
+          <Confetti on={win}/>
+          <p style={{textAlign:'center',fontSize:19,fontWeight:800,color:'#5d4037',marginBottom:12}}>Tap each step to build! 🏗️</p>
+          <div style={{background:'linear-gradient(to bottom,#87ceeb,#90ee90)',borderRadius:16,
+            padding:16,marginBottom:12,minHeight:90,display:'flex',
+            justifyContent:'center',alignItems:'flex-end',gap:10,flexWrap:'wrap'}}>
+            {S.slice(0,step+1).map((s,i)=>(
+              <span key={i} className="a-bounce" style={{fontSize:50,animationDelay:`${i*.15}s`}}>{s.emoji}</span>
+            ))}
+          </div>
+          <div style={{display:'flex',justifyContent:'center',gap:8,marginBottom:14}}>
+            {S.map((_,i)=>(
+              <div key={i} style={{width:14,height:14,borderRadius:'50%',
+                background:i<=step?'#ff7043':'#ddd',transition:'all .3s'}}/>
+            ))}
+          </div>
+          {!win && (
+            <button onClick={tap} style={{width:'100%',padding:'18px',fontSize:22,fontWeight:800,
+              fontFamily:'Fredoka One,cursive',borderRadius:14,border:'none',
+              background:'linear-gradient(135deg,#ff7043,#ff8a65)',color:'white',cursor:'pointer',
+              boxShadow:'0 4px 0 #e64a19'}}>
+              Add: {S[step].emoji} {S[step].label}
+            </button>
+          )}
+        </div>
+      );
+    }
+
+    function WordGame({ onComplete }) {
+      const ANIMALS = [{word:'Fox',emoji:'🦊'},{word:'Rabbit',emoji:'🐰'},{word:'Deer',emoji:'🦌'}];
+      const [emojis] = useState(()=>[...ANIMALS.map(a=>a.emoji)].sort(()=>Math.random()-.5));
+      const [sel, setSel] = useState(null);
+      const [mw, setMw] = useState({}); const [me, setMe] = useState({});
+      const [bad, setBad] = useState(null); const [win, setWin] = useState(false);
+      const tapWord = i => { if (!mw[i]) { sound('tap'); setSel(i); } };
+      const tapEmoji = j => {
+        if (sel==null||me[j]) return;
+        if (emojis[j]===ANIMALS[sel].emoji) {
+          sound('ok'); const nm={...mw,[sel]:true},ne={...me,[j]:true};
+          setMw(nm); setMe(ne); setSel(null);
+          if (Object.keys(nm).length===3) { setWin(true); sound('win'); setTimeout(onComplete,1500); }
+        } else { sound('no'); setBad({w:sel,e:j}); setTimeout(()=>{setBad(null);setSel(null);},400); }
+      };
+      return (
+        <div style={{fontFamily:'Nunito'}}>
+          <Confetti on={win}/>
+          <p style={{textAlign:'center',fontSize:19,fontWeight:800,color:'#5d4037',marginBottom:16}}>Match each animal to its name! 🐾</p>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
+            <div style={{display:'flex',flexDirection:'column',gap:10}}>
+              {ANIMALS.map((a,i)=>(
+                <button key={i} onClick={()=>tapWord(i)} className={bad&&bad.w===i?'a-shake':''}
+                  style={{padding:'16px',fontSize:22,fontWeight:900,fontFamily:'Fredoka One,cursive',
+                    borderRadius:14,border:`3px solid ${sel===i?'#ff7043':'#ddd'}`,
+                    background:mw[i]?'#c8e6c9':sel===i?'#fff3e0':'#fff',
+                    opacity:mw[i]?.5:1,cursor:mw[i]?'default':'pointer'}}>
+                  {mw[i]?'✓':a.word}
+                </button>
+              ))}
+            </div>
+            <div style={{display:'flex',flexDirection:'column',gap:10}}>
+              {emojis.map((e,j)=>(
+                <button key={j} onClick={()=>tapEmoji(j)}
+                  className={bad&&bad.e===j?'a-shake':me[j]?'':'a-float'}
+                  style={{padding:'10px',fontSize:46,borderRadius:14,border:'3px solid #ddd',
+                    background:me[j]?'#c8e6c9':'#fff',opacity:me[j]?.5:1,
+                    cursor:me[j]?'default':'pointer',animationDelay:`${j*.3}s`}}>
+                  {me[j]?'✓':e}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function FindGame({ onComplete }) {
+      const TARGETS = ['FIRE','CAMP','FOX','SNOW'];
+      const [words] = useState(()=>[...TARGETS,'BUS','DESK','TV','BED'].sort(()=>Math.random()-.5));
+      const [found, setFound] = useState([]); const [bad, setBad] = useState(null); const [win, setWin] = useState(false);
+      const tap = w => {
+        if (found.includes(w)) return;
+        if (TARGETS.includes(w)) {
+          sound('ok'); const nf=[...found,w]; setFound(nf);
+          if (nf.length===4) { setWin(true); sound('win'); setTimeout(onComplete,1500); }
+        } else { sound('no'); setBad(w); setTimeout(()=>setBad(null),500); }
+      };
+      return (
+        <div style={{fontFamily:'Nunito'}}>
+          <Confetti on={win}/>
+          <p style={{textAlign:'center',fontSize:19,fontWeight:800,color:'#5d4037',marginBottom:6}}>Find the camp words! 🔍</p>
+          <p style={{textAlign:'center',fontSize:14,color:'#8d6e63',marginBottom:14}}>Tap words that belong at camp — found {found.length} / 4</p>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
+            {words.map((w,i)=>{
+              const ok=found.includes(w),no=bad===w;
+              return (
+                <button key={i} onClick={()=>tap(w)} className={no?'a-shake':''}
+                  style={{padding:'18px 10px',fontSize:22,fontWeight:900,fontFamily:'Fredoka One,cursive',
+                    borderRadius:14,border:`3px solid ${ok?'#66bb6a':no?'#ef5350':'#ddd'}`,
+                    background:ok?'#c8e6c9':no?'#ffebee':'#fff',
+                    color:ok?'#2e7d32':no?'#c62828':'#5d4037',
+                    cursor:ok?'default':'pointer',transition:'all .2s'}}>
+                  {ok?'✓ '+w:w}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    const EMOJIS = {stick:'🪵',branch:'🌿',apple:'🍎',nuts:'🌰',water:'💧',berries:'🫐',torch:'🔦',rope:'🪢',blanket:'🛏️'};
+
+    function Story() {
+      const [page, setPage] = useState(0);
+      const [inventory, setInventory] = useState([]);
+      const [showGame, setShowGame] = useState(false);
+      const [gameType, setGameType] = useState(null);
+      const [gameWord, setGameWord] = useState('CAMP');
+      const [gameItems, setGameItems] = useState(null);
+      const [gamePairs, setGamePairs] = useState(null);
+      const [gameSteps, setGameSteps] = useState(null);
+      const [pageKey, setPageKey] = useState(0);
+      const [lineIdx, setLineIdx] = useState(0);
+
+      const collect = useCallback(item => setInventory(inv=>[...inv,item]), []);
+      const goPage = n => { sound('page'); setPage(n); setPageKey(k=>k+1); setLineIdx(0); };
+
+      const S = (children, bg) => (
+        <div style={{position:'relative',width:'100%',height:190,
+          background:bg||'linear-gradient(to bottom,#87ceeb 40%,#a8d5a2)',
+          borderRadius:16,overflow:'hidden'}}>
+          {children}
+        </div>
+      );
+
+      const SEASON_TAG = (label, color) => (
+        <div style={{display:'inline-block',background:color,borderRadius:20,
+          padding:'3px 12px',fontSize:13,fontWeight:800,color:'white',
+          fontFamily:'Fredoka One,cursive',marginBottom:8}}>
+          {label}
+        </div>
+      );
+
+      const pages = [
+
+/* ═══════════════════════════════════════════════════════════
+   🌱 SPRING — MONTH 1   Arrival
+═══════════════════════════════════════════════════════════ */
+
+/* 0 */ {
+  title:'A Big Surprise!',
+  bg:'linear-gradient(135deg,#e3f2fd,#bbdefb)',
+  lines:['You are home. All is calm.','Then... WHOP WHOP WHOP!','Two big black helicopters land outside!'],
+  season: SEASON_TAG('🌱 Spring — Month 1','#66bb6a'),
+  scene: S(<>
+    <div style={{position:'absolute',top:8,left:12,fontSize:65}} className="a-bounce">🚁</div>
+    <div style={{position:'absolute',top:14,right:12,fontSize:60,animationDelay:'.3s'}} className="a-bounce">🚁</div>
+    <div style={{position:'absolute',bottom:10,left:'43%',fontSize:60}}>🧒</div>
+    <div style={{position:'absolute',bottom:16,left:12,fontSize:38}}>🏠</div>
+    <div style={{position:'absolute',bottom:5,right:8,fontSize:42}}>🌳</div>
+  </>,'linear-gradient(to bottom,#87ceeb,#bbdefb)'),
+},
+
+/* 1 */ {
+  title:'We Will NEVER Come Back!',
+  bg:'linear-gradient(135deg,#4e342e,#6d4c41)',
+  lines:['"We are leaving you in the wild forest."','"We will NOT come back. Ever."','"Pack two bags. Buy what you need. One hour. GO."'],
+  scene: S(<>
+    <div style={{position:'absolute',top:8,right:12,fontSize:65}} className="a-wiggle">📢</div>
+    <div style={{position:'absolute',bottom:8,left:12,fontSize:60}}>🧒</div>
+    <div style={{position:'absolute',bottom:5,left:80,fontSize:38}} className="a-bounce">😱</div>
+    <div style={{position:'absolute',top:14,left:10,fontSize:36}} className="a-float">❓</div>
+    <div style={{position:'absolute',top:20,left:62,fontSize:30,animationDelay:'.5s'}} className="a-float">❓</div>
+  </>,'linear-gradient(to bottom,#4e342e,#6d4c41)'),
+},
+
+/* 2 GAME */ {
+  title:'Pack Your Bag!',
+  text:'Tap the things you need for the wild!',
+  bg:'linear-gradient(135deg,#e8f5e9,#f1f8e9)',
+  isGame:true,gameType:'pick',
+  gameItems:[{name:'Torch',emoji:'🔦'},{name:'Rope',emoji:'🪢'},{name:'Blanket',emoji:'🛏️'}],
+},
+
+/* 3 */ {
+  title:'The Blindfold',
+  bg:'linear-gradient(135deg,#263238,#37474f)',
+  lines:['You rush to the shop and buy and pack fast.','The pilot holds up a thick dark blindfold.', '"You must not see where we fly. Put it on."'],
+  onEnter:()=>{collect('torch');collect('rope');collect('blanket');},
+  scene: S(<>
+    <div style={{position:'absolute',right:12,top:10,fontSize:65}}>🚁</div>
+    <div style={{position:'absolute',left:12,top:28,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',left:78,top:22,fontSize:45}}>😵</div>
+    <div style={{position:'absolute',bottom:8,left:20,fontSize:24,color:'#fff9c4',fontWeight:900}}>where are we going?!</div>
+  </>,'linear-gradient(to bottom,#263238,#37474f)'),
+},
+
+/* 4 */ {
+  title:'Blindfold Off! Where Are We?!',
+  bg:'linear-gradient(135deg,#e8f5e9,#a5d6a7)',
+  lines:['You fly for a very long time. Left. Right. Up. Down.','The helicopter lands. The blindfold comes off.','Tall trees. Mountains. A cold river. No idea where you are.'],
+  scene: S(<>
+    <div style={{position:'absolute',top:5,right:8,fontSize:45}} className="a-float">🚁</div>
+    <div style={{position:'absolute',bottom:22,left:'40%',fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',top:8,left:10,fontSize:32}} className="a-float">❓</div>
+    <div style={{position:'absolute',top:15,left:58,fontSize:28,animationDelay:'.4s'}} className="a-float">❓</div>
+    <div style={{position:'absolute',bottom:0,left:0,fontSize:70}}>🌲</div>
+    <div style={{position:'absolute',bottom:0,right:0,fontSize:65}}>🌲</div>
+    <div style={{position:'absolute',bottom:5,left:52,fontSize:38}}>🌿</div>
+  </>,'linear-gradient(to bottom,#87ceeb 30%,#a5d6a7)'),
+},
+
+/* 5 */ {
+  title:'First Night — Scary!',
+  bg:'linear-gradient(135deg,#1a237e,#283593)',
+  lines:['The sun goes down fast. It is very dark.','You hear sounds you have never heard before.','An owl. A crack in the trees. Something BIG.'],
+  scene: S(<>
+    <div style={{position:'absolute',top:8,right:16,fontSize:50}} className="a-twinkle">🌙</div>
+    <div style={{position:'absolute',top:18,left:28,fontSize:32,animationDelay:'.3s'}} className="a-twinkle">⭐</div>
+    <div style={{position:'absolute',bottom:20,left:'42%',fontSize:55}}>🧒</div>
+    <div style={{position:'absolute',top:20,right:8,fontSize:40}}>🦉</div>
+    <div style={{position:'absolute',bottom:0,left:0,fontSize:60}}>🌲</div>
+    <div style={{position:'absolute',bottom:0,right:5,fontSize:55}}>🌲</div>
+  </>,'linear-gradient(to bottom,#1a237e,#283593)'),
+},
+
+/* ═══════════════════════════════════════════════════════════
+   🌱 SPRING — Learning the Forest
+═══════════════════════════════════════════════════════════ */
+
+/* 6 */ {
+  title:'Fox!',
+  bg:'linear-gradient(135deg,#ffe0b2,#fff3e0)',
+  lines:['A warm nose pokes through the dark bushes.','Two bright eyes blink at you kindly.', '"Hi! I am Fox. I know these woods. Let me teach you."'],
+  scene: S(<>
+    <div style={{position:'absolute',left:12,top:18,fontSize:80}} className="a-bounce">🦊</div>
+    <div style={{position:'absolute',right:16,top:32,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',top:6,left:98,background:'white',borderRadius:20,padding:'4px 10px',
+      fontSize:18,fontWeight:900,fontFamily:'Fredoka One,cursive',border:'2px solid #ffe082'}}>Hi! 👋</div>
+    <div style={{position:'absolute',bottom:0,left:0,fontSize:50}}>🌿</div>
+    <div style={{position:'absolute',bottom:0,right:0,fontSize:60}}>🌳</div>
+  </>),
+},
+
+/* 7 */ {
+  title:'Lesson: Find Water',
+  bg:'linear-gradient(135deg,#e3f2fd,#e1f5fe)',
+  lines:['Fox says: "Water flows downhill. Always go down."','You follow the slope of the ground.','There is a clear cold stream! Fox was right.'],
+  lesson:'To find water: walk downhill. Water always flows to the lowest place.',
+  onEnter:()=>collect('water'),
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:28,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',bottom:0,left:0,right:0,height:55,background:'rgba(33,150,243,.3)',borderRadius:'50% 50% 0 0'}}/>
+    <div style={{position:'absolute',bottom:20,right:28,fontSize:55}} className="a-bounce">💧</div>
+    <div style={{position:'absolute',bottom:16,left:78,fontSize:30,animationDelay:'.3s'}} className="a-bounce">🐟</div>
+    <div style={{position:'absolute',right:12,top:18,fontSize:50}}>🧒</div>
+  </>,'linear-gradient(to bottom,#e3f2fd,#bbdefb)'),
+},
+
+/* 8 GAME */ {
+  title:'Forest Words!',
+  text:'Tap a word, then its picture!',
+  bg:'linear-gradient(135deg,#e3f2fd,#e8f5e9)',
+  isGame:true,gameType:'match',
+  gamePairs:[{word:'Owl',emoji:'🦉'},{word:'Moon',emoji:'🌙'},{word:'Tree',emoji:'🌲'}],
+},
+
+/* 9 */ {
+  title:'Lesson: Boil Your Water',
+  bg:'linear-gradient(135deg,#fff3e0,#ffe0b2)',
+  lines:['Fox says: "River water has tiny living things in it."','"You cannot see them. But they can make you very sick."','"Always boil your water over fire before you drink it."'],
+  lesson:'ALWAYS boil river water before drinking. Tiny germs live in it that you cannot see.',
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',right:8,top:28,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',bottom:8,left:'40%',fontSize:55}}>🍲</div>
+    <div style={{position:'absolute',bottom:28,left:'37%',fontSize:35}} className="a-float">💧</div>
+    <div style={{position:'absolute',bottom:38,left:'50%',fontSize:30}} className="a-pulse">🔥</div>
+  </>),
+},
+
+/* 10 */ {
+  title:'Lesson: Build a Shelter',
+  bg:'linear-gradient(135deg,#f9fbe7,#f1f8e9)',
+  lines:['Fox says: "Feel which way the wind blows."','You hold up a wet finger. Wind comes from the west.', '"Put the back of your shelter to the wind. Door faces east."'],
+  lesson:'The back of your shelter must face the wind. This keeps the cold out.',
+  onEnter:()=>{collect('stick');collect('stick');collect('branch');collect('branch');},
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',right:14,top:22,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',top:10,left:42,fontSize:38}} className="a-drift">💨</div>
+    <div style={{position:'absolute',top:20,left:70,fontSize:28,animationDelay:'.5s'}} className="a-drift">💨</div>
+    <div style={{position:'absolute',bottom:0,right:8,fontSize:60}}>🏕️</div>
+    <div style={{position:'absolute',bottom:0,left:0,fontSize:50}}>🌿</div>
+  </>),
+},
+
+/* 11 GAME */ {
+  title:'Spell It!',
+  text:'Tap the letters to spell the word!',
+  bg:'linear-gradient(135deg,#f3e5f5,#e8eaf6)',
+  isGame:true,gameType:'spell',gameWord:'FIRE',
+},
+
+/* 12 */ {
+  title:'Lesson: Make Fire',
+  bg:'linear-gradient(135deg,#263238,#37474f)',
+  lines:['Fox says: "Three things. In this order. Always."','"First: dry grass and leaves. This is your tinder."','"Then small sticks. Then big logs. Fire needs to grow."'],
+  lesson:'Fire: dry grass first, then small sticks, then big logs. Always in that order.',
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',bottom:8,left:40,fontSize:30}}>🌾</div>
+    <div style={{position:'absolute',bottom:8,left:82,fontSize:35}}>🪵</div>
+    <div style={{position:'absolute',bottom:5,right:8,fontSize:70}} className="a-pulse">🔥</div>
+    <div style={{position:'absolute',top:8,right:12,fontSize:28}} className="a-twinkle">✨</div>
+  </>,'linear-gradient(to bottom,#263238,#37474f)'),
+},
+
+/* 13 */ {
+  title:'Lesson: Find North',
+  bg:'linear-gradient(135deg,#e8f5e9,#f1f8e9)',
+  lines:['Fox presses his paw on the bark of a tree.','One side is thick with green moss. One side has none.', '"Moss grows on the north side. That is always north."'],
+  lesson:'Moss grows thickest on the north side of trees. This tells you which way is north.',
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',right:8,top:18,fontSize:80}}>🌲</div>
+    <div style={{position:'absolute',right:38,top:28,fontSize:35,color:'#2e7d32'}}>🌿</div>
+    <div style={{position:'absolute',right:32,top:55,fontSize:28,color:'#2e7d32',animationDelay:'.3s'}}>🌿</div>
+    <div style={{position:'absolute',top:8,right:22,fontSize:22,fontFamily:'Fredoka One,cursive',
+      fontWeight:900,color:'#1b5e20'}}>NORTH →</div>
+    <div style={{position:'absolute',bottom:10,left:50,fontSize:55}}>🧒</div>
+  </>),
+},
+
+/* 14 */ {
+  title:'A BEAR!!!',
+  bg:'linear-gradient(135deg,#4e342e,#6d4c41)',
+  lines:['A massive brown bear steps out of the trees.','Your heart pounds. You want to run away fast.','Fox grabs your arm. "Do NOT run. Ever. Bears love to chase."'],
+  scene: S(<>
+    <div style={{position:'absolute',left:5,top:8,fontSize:95}} className="a-wiggle">🐻</div>
+    <div style={{position:'absolute',right:10,bottom:10,fontSize:55}}>🧒</div>
+    <div style={{position:'absolute',right:50,bottom:18,fontSize:50}}>🦊</div>
+    <div style={{position:'absolute',bottom:0,right:0,fontSize:50}}>🌲</div>
+  </>,'linear-gradient(to bottom,#4e342e,#6d4c41)'),
+},
+
+/* 15 GAME */ {
+  title:'Build Your Shelter!',
+  text:'Build a strong shelter step by step!',
+  bg:'linear-gradient(135deg,#546e7a,#607d8b)',
+  isGame:true,gameType:'build',
+},
+
+/* 16 */ {
+  title:'Lesson: Bears',
+  bg:'linear-gradient(135deg,#f9fbe7,#e8f5e9)',
+  lines:['Fox teaches you the bear rules.','Stand TALL. Make yourself BIG. Shout and bang things.','NEVER run. A bear can run much faster than you.'],
+  lesson:'If you see a bear: stand tall, make noise, wave your arms. Running makes it chase you.',
+  scene: S(<>
+    <div style={{position:'absolute',left:8,bottom:12,fontSize:70}}>🧒</div>
+    <div style={{position:'absolute',left:65,bottom:18,fontSize:45}}>🍲</div>
+    <div style={{position:'absolute',right:8,top:8,fontSize:70}} className="a-bounce">🐻</div>
+    <div style={{position:'absolute',top:12,left:50,fontSize:30,fontWeight:900,color:'#e65100'}}>CLANG!</div>
+    <div style={{position:'absolute',top:50,left:28,fontSize:24,fontWeight:900,color:'#e65100'}} className="a-fadeIn">CLANG!</div>
+    <div style={{position:'absolute',bottom:0,right:0,fontSize:50}}>🌲</div>
+  </>),
+},
+
+/* ═══════════════════════════════════════════════════════════
+   ☀️ SUMMER — Months 3–4
+═══════════════════════════════════════════════════════════ */
+
+/* 17 */ {
+  title:'Summer Arrives!',
+  bg:'linear-gradient(135deg,#fff9c4,#fffde7)',
+  lines:['The days grow long and warm. Flowers bloom.','Deer and Rabbit come every day now.','You are getting good at forest life. But winter will come.'],
+  season: SEASON_TAG('☀️ Summer — Month 3','#ffa726'),
+  scene: S(<>
+    <div style={{position:'absolute',top:8,right:18,fontSize:65}} className="a-pulse">☀️</div>
+    <div style={{position:'absolute',bottom:8,left:8,fontSize:60}} className="a-bounce">🦌</div>
+    <div style={{position:'absolute',bottom:8,left:70,fontSize:55,animationDelay:'.2s'}} className="a-bounce">🐰</div>
+    <div style={{position:'absolute',bottom:10,right:8,fontSize:55,animationDelay:'.4s'}} className="a-bounce">🦊</div>
+    <div style={{position:'absolute',top:10,left:12,fontSize:35}}>🌸</div>
+    <div style={{position:'absolute',top:14,left:55,fontSize:30,animationDelay:'.3s'}}>🌻</div>
+  </>,'linear-gradient(to bottom,#fff9c4,#fffde7)'),
+},
+
+/* 18 */ {
+  title:'Lesson: Read Footprints',
+  bg:'linear-gradient(135deg,#e8f5e9,#f1f8e9)',
+  lines:['Fox points to prints in the soft mud.','Two curved shapes: a deer. Four round toes: a wolf.', '"Read the ground. It tells you what animals are near."'],
+  lesson:'Read the ground! Two teardrop shapes = deer. Four round toes = wolf. Know who is nearby.',
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',right:8,top:22,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',bottom:18,left:35,fontSize:28}}>🐾</div>
+    <div style={{position:'absolute',bottom:10,left:65,fontSize:28,opacity:.7}}>🐾</div>
+    <div style={{position:'absolute',bottom:22,right:25,fontSize:25,opacity:.5}}>🐾</div>
+    <div style={{position:'absolute',bottom:0,left:0,right:0,height:25,background:'rgba(121,85,72,.3)',borderRadius:'4px 4px 0 0'}}/>
+  </>),
+},
+
+/* 19 GAME */ {
+  title:'Animal Names!',
+  text:'Match each animal to its name!',
+  bg:'linear-gradient(135deg,#e8f5e9,#f1f8e9)',
+  isGame:true,gameType:'word',
+},
+
+/* 20 */ {
+  title:'Lesson: Store Food for Winter',
+  bg:'linear-gradient(135deg,#fff3e0,#ffe0b2)',
+  lines:['Fox says: "Summer is the time to eat AND to save."','"Dry berries in the sun. They will last for months."', '"If you do not store food now, you will be very hungry."'],
+  lesson:'Dry food in summer sun to save it for winter. Berries, nuts and meat can all be dried.',
+  onEnter:()=>{collect('berries');collect('berries');collect('nuts');collect('apple');},
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',top:8,right:18,fontSize:50}} className="a-pulse">☀️</div>
+    <div style={{position:'absolute',bottom:12,left:40,fontSize:35}}>🫐</div>
+    <div style={{position:'absolute',bottom:14,left:75,fontSize:32}}>🌰</div>
+    <div style={{position:'absolute',bottom:10,right:20,fontSize:38}}>🍎</div>
+    <div style={{position:'absolute',top:8,left:75,fontSize:22,color:'#e65100',fontWeight:900}}>dry in sun!</div>
+  </>),
+},
+
+/* 21 */ {
+  title:'Lesson: Watch the Animals',
+  bg:'linear-gradient(135deg,#e8f5e9,#a5d6a7)',
+  lines:['A warm sunny morning. Suddenly all the birds go quiet.','Not one sound. Fox freezes. "Storm is coming," he says.', '"When animals go still and silent, bad weather is very close."'],
+  lesson:'When all animals suddenly go quiet and hide, a big storm is near. Take cover fast.',
+  scene: S(<>
+    <div style={{position:'absolute',top:8,left:18,fontSize:50,opacity:.3}}>🐦</div>
+    <div style={{position:'absolute',top:12,left:70,fontSize:40,opacity:.2}}>🐦</div>
+    <div style={{position:'absolute',top:8,right:18,fontSize:55}} className="a-pulse">⛈️</div>
+    <div style={{position:'absolute',bottom:10,left:8,fontSize:65}}>🦊</div>
+    <div style={{position:'absolute',bottom:12,right:8,fontSize:60}}>🧒</div>
+    <div style={{position:'absolute',bottom:0,left:0,fontSize:45}}>🌿</div>
+  </>),
+},
+
+/* 22 GAME */ {
+  title:'Find the Words!',
+  text:'Tap the words that belong at camp!',
+  bg:'linear-gradient(135deg,#f3e5f5,#e8eaf6)',
+  isGame:true,gameType:'find',
+},
+
+/* 23 */ {
+  title:'Lesson: Make Rope',
+  bg:'linear-gradient(135deg,#f9fbe7,#f1f8e9)',
+  lines:['Fox shows you long plant stems by the river.','You twist two together, then two more, then more.','You make a long strong rope. Fox grins. "Well done."'],
+  lesson:'Twist long plant stems together tightly to make rope. The more you twist, the stronger it gets.',
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',right:8,top:28,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',bottom:12,left:42,fontSize:35}}>🌾</div>
+    <div style={{position:'absolute',bottom:10,left:80,fontSize:32}}>🪢</div>
+    <div style={{position:'absolute',bottom:8,right:22,fontSize:38}} className="a-bounce">🪢</div>
+  </>),
+},
+
+/* ═══════════════════════════════════════════════════════════
+   🍂 AUTUMN — Months 5–6
+═══════════════════════════════════════════════════════════ */
+
+/* 24 */ {
+  title:'Autumn Arrives',
+  bg:'linear-gradient(135deg,#ff8f00,#ffa726)',
+  lines:['The leaves turn red, gold and orange.','The air turns cold. Your breath makes clouds.','Fox says: "We must work hard NOW before frost comes."'],
+  season: SEASON_TAG('🍂 Autumn — Month 5','#f57c00'),
+  scene: S(<>
+    <div style={{position:'absolute',top:5,left:18,fontSize:40}} className="a-fall">🍂</div>
+    <div style={{position:'absolute',top:8,left:65,fontSize:35,animationDelay:'.5s'}} className="a-fall">🍁</div>
+    <div style={{position:'absolute',top:12,right:22,fontSize:38,animationDelay:'1s'}} className="a-fall">🍂</div>
+    <div style={{position:'absolute',bottom:0,left:0,fontSize:65}}>🌲</div>
+    <div style={{position:'absolute',bottom:0,right:0,fontSize:60}}>🌲</div>
+    <div style={{position:'absolute',bottom:10,left:'43%',fontSize:55}}>🧒</div>
+  </>,'linear-gradient(to bottom,#ff8f00,#ffa726)'),
+},
+
+/* 25 */ {
+  title:'Lesson: Thick Walls',
+  bg:'linear-gradient(135deg,#f9fbe7,#e8f5e9)',
+  lines:['Fox shows you how to pack mud between the sticks.','You stuff leaves and moss into every gap.', '"A warm shelter means thick walls. Cold air cannot get in."'],
+  lesson:'Thick walls keep you warm. Pack mud and leaves into every hole. No gaps means no cold.',
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',right:8,top:22,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',bottom:0,right:10,fontSize:65}}>🏕️</div>
+    <div style={{position:'absolute',bottom:22,right:55,fontSize:28}}>🌿</div>
+    <div style={{position:'absolute',bottom:28,right:40,fontSize:22}}>🌿</div>
+  </>),
+},
+
+/* 26 */ {
+  title:'Rabbit Gets Sick',
+  bg:'linear-gradient(135deg,#fce4ec,#f8bbd0)',
+  lines:['One morning Rabbit does not get up.','Rabbit shakes and coughs and sneezes.','Fox goes quiet and thinks. "I know what to do," he says.'],
+  scene: S(<>
+    <div style={{position:'absolute',left:16,top:18,fontSize:70}}>🐰</div>
+    <div style={{position:'absolute',left:20,top:14,fontSize:28}} className="a-float">🤧</div>
+    <div style={{position:'absolute',right:16,top:30,fontSize:60}}>🦊</div>
+    <div style={{position:'absolute',bottom:8,left:76,fontSize:38}}>😟</div>
+  </>,'linear-gradient(to bottom,#fce4ec,#f8bbd0)'),
+},
+
+/* 27 GAME */ {
+  title:'Gather Food for Winter!',
+  text:'Tap every item to store for the cold months!',
+  bg:'linear-gradient(135deg,#fff3e0,#ffe0b2)',
+  isGame:true,gameType:'pick',
+  gameItems:[{name:'Berries',emoji:'🫐'},{name:'Nuts',emoji:'🌰'},{name:'Mushroom',emoji:'🍄'},{name:'Apple',emoji:'🍎'}],
+},
+
+/* 28 */ {
+  title:'The Magic Leaf',
+  bg:'linear-gradient(135deg,#e8f5e9,#a5d6a7)',
+  lines:['Fox finds a small bright plant under the leaves.','He puts the leaves in Rabbit\'s mouth very gently.','Three hours pass. Rabbit\'s eyes open. Rabbit JUMPS up!'],
+  lesson:'Many plants in the forest are medicine. Fox knows which ones heal — you must learn too.',
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:28,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',right:16,top:10,fontSize:80}} className="a-float">🍃</div>
+    <div style={{position:'absolute',right:8,top:8,fontSize:35}} className="a-twinkle">✨</div>
+    <div style={{position:'absolute',bottom:8,right:55,fontSize:65}} className="a-bounce">🐰</div>
+    <div style={{position:'absolute',top:8,left:80,fontSize:30,animationDelay:'.5s'}} className="a-twinkle">✨</div>
+  </>),
+},
+
+/* 29 */ {
+  title:'The First Frost',
+  bg:'linear-gradient(135deg,#e3f2fd,#e1f5fe)',
+  lines:['One morning you wake up and everything is white.','Not snow. Frost. The ground crunches under your feet.','Fox smiles. "Winter is almost here. Are we ready?"'],
+  scene: S(<>
+    <div style={{position:'absolute',top:5,left:10,fontSize:30}} className="a-float">❄️</div>
+    <div style={{position:'absolute',top:8,left:58,fontSize:25,animationDelay:'.4s'}} className="a-float">❄️</div>
+    <div style={{position:'absolute',top:5,right:18,fontSize:28,animationDelay:'.8s'}} className="a-float">❄️</div>
+    <div style={{position:'absolute',bottom:5,left:0,right:0,height:30,background:'rgba(255,255,255,0.7)',borderRadius:'4px 4px 0 0'}}/>
+    <div style={{position:'absolute',bottom:14,left:'40%',fontSize:60}}>🧒</div>
+    <div style={{position:'absolute',bottom:12,right:12,fontSize:55}}>🦊</div>
+    <div style={{position:'absolute',bottom:0,left:0,fontSize:50}}>🌲</div>
+  </>,'linear-gradient(to bottom,#e3f2fd,#b3e5fc)'),
+},
+
+/* ═══════════════════════════════════════════════════════════
+   ❄️ WINTER — Months 7–9
+═══════════════════════════════════════════════════════════ */
+
+/* 30 GAME */ {
+  title:'Spell It!',
+  text:'Tap the letters to spell the word!',
+  bg:'linear-gradient(135deg,#e3f2fd,#f0f4ff)',
+  isGame:true,gameType:'spell',gameWord:'SNOW',
+},
+
+/* 31 */ {
+  title:'Deep Winter',
+  bg:'linear-gradient(135deg,#1a237e,#283593)',
+  lines:['Snow comes and does not stop for days.','The forest is silent and white and very cold.','But your shelter is warm. And you have food saved up.'],
+  season: SEASON_TAG('❄️ Winter — Month 7','#1565c0'),
+  scene: S(<>
+    {[[20,8],[65,5],[110,12],[160,6],[200,10],[255,8],[295,14]].map(([x,y],i)=>(
+      <span key={i} className="a-twinkle" style={{position:'absolute',left:x,top:y,
+        fontSize:`${18+(i%3)*6}px`,animationDelay:`${(i*.2)%1.5}s`}}>❄️</span>
+    ))}
+    <div style={{position:'absolute',bottom:0,left:0,right:0,height:55,background:'white',borderRadius:'40% 40% 0 0'}}/>
+    <div style={{position:'absolute',bottom:14,left:'38%',fontSize:60}}>🏕️</div>
+    <div style={{position:'absolute',top:8,right:12,fontSize:45}} className="a-twinkle">🌙</div>
+    <div style={{position:'absolute',bottom:0,left:0,fontSize:60}}>🌲</div>
+  </>,'linear-gradient(to bottom,#1a237e,#283593)'),
+},
+
+/* 32 */ {
+  title:'Lesson: Snow Is Water',
+  bg:'linear-gradient(135deg,#e3f2fd,#f0f4ff)',
+  lines:['The river is frozen solid. You cannot reach the water.','Fox says: "Scoop clean white snow into your pot."','"Melt it over fire. It becomes clean drinking water."'],
+  lesson:'Clean white snow can be melted into drinking water. Never eat yellow snow!',
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',right:8,top:22,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',bottom:8,left:'38%',fontSize:55}}>🍲</div>
+    <div style={{position:'absolute',bottom:30,left:'36%',fontSize:32}} className="a-pulse">🔥</div>
+    <div style={{position:'absolute',bottom:48,left:'43%',fontSize:28,color:'#90caf9'}}>❄️</div>
+    <div style={{position:'absolute',bottom:28,right:15,fontSize:38}}>💧</div>
+  </>,'linear-gradient(to bottom,#e3f2fd,#f0f4ff)'),
+},
+
+/* 33 */ {
+  title:'Lesson: Stay Dry',
+  bg:'linear-gradient(135deg,#263238,#37474f)',
+  lines:['You fall through ice into the freezing river.','Fox pulls you out fast. "Get those clothes OFF! NOW!"','Fox says: "Wet clothes in winter can kill you in minutes."'],
+  lesson:'Wet clothes make you lose heat very fast. In winter, staying dry is more important than anything.',
+  scene: S(<>
+    <div style={{position:'absolute',left:5,top:18,fontSize:75}}>🦊</div>
+    <div style={{position:'absolute',right:8,top:22,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',right:10,top:18,fontSize:40}}>💧</div>
+    <div style={{position:'absolute',right:38,top:12,fontSize:32}}>💧</div>
+    <div style={{position:'absolute',bottom:5,right:20,fontSize:38}}>🔥</div>
+    <div style={{position:'absolute',bottom:8,left:30,fontSize:28,color:'#fff9c4',fontWeight:900}}>dry off fast!</div>
+  </>,'linear-gradient(to bottom,#263238,#37474f)'),
+},
+
+/* 34 */ {
+  title:'The Big Blizzard',
+  bg:'linear-gradient(135deg,#1a237e,#37474f)',
+  lines:['The biggest storm yet. Wind howls for three days.','Snow piles up to your waist outside the shelter.','But your thick walls hold. Your fire keeps burning.'],
+  onEnter:()=>{ sound('wind'); },
+  scene: S(<>
+    <div style={{position:'absolute',top:8,left:8,fontSize:65}} className="a-pulse">⛈️</div>
+    <div style={{position:'absolute',top:5,right:8,fontSize:55,animationDelay:'.3s'}} className="a-pulse">🌨️</div>
+    <div style={{position:'absolute',bottom:10,left:18,fontSize:80}} className="a-pulse">🏕️</div>
+    <div style={{position:'absolute',bottom:5,left:90,fontSize:55,color:'white'}}>❄️❄️❄️</div>
+    <div style={{position:'absolute',top:8,left:60,fontSize:30}} className="a-drift">💨</div>
+  </>,'linear-gradient(to bottom,#1a237e,#37474f)'),
+},
+
+/* 35 */ {
+  title:'Lesson: Count to Spring',
+  bg:'linear-gradient(135deg,#1a237e,#283593)',
+  lines:['The days are very short. Dark by four o\'clock.','Fox says: "Count the days. When they get longer, spring is near."','"In December the sun is lowest. After that: it rises a little every day."'],
+  lesson:'The shortest day of winter is around December 21. After that, days slowly get longer — spring is coming!',
+  scene: S(<>
+    <div style={{position:'absolute',top:8,right:12,fontSize:55}} className="a-twinkle">🌙</div>
+    <div style={{position:'absolute',top:20,left:22,fontSize:32,animationDelay:'.3s'}} className="a-twinkle">⭐</div>
+    <div style={{position:'absolute',top:14,right:62,fontSize:28,animationDelay:'.8s'}} className="a-twinkle">⭐</div>
+    <div style={{position:'absolute',bottom:22,left:'38%',fontSize:60}}>🧒</div>
+    <div style={{position:'absolute',bottom:18,right:12,fontSize:55}}>🦊</div>
+    <div style={{position:'absolute',bottom:8,left:18,fontSize:28,color:'#fff9c4',fontWeight:900,fontFamily:'Fredoka One,cursive'}}>day 89...</div>
+  </>,'linear-gradient(to bottom,#1a237e,#283593)'),
+},
+
+/* 36 */ {
+  title:'Food Running Low',
+  bg:'linear-gradient(135deg,#4e342e,#6d4c41)',
+  lines:['Month nine. The food store is almost empty.','Everyone is thin and very hungry.','Fox leads you to find hidden nuts under the snow.'],
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',right:8,top:28,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',bottom:8,left:38,fontSize:38}} className="a-bounce">🌰</div>
+    <div style={{position:'absolute',bottom:5,left:0,right:0,height:38,background:'rgba(255,255,255,0.5)',borderRadius:'4px 4px 0 0'}}/>
+    <div style={{position:'absolute',top:8,left:65,fontSize:28}}>😰</div>
+  </>,'linear-gradient(to bottom,#4e342e,#6d4c41)'),
+},
+
+/* 37 GAME */ {
+  title:'Winter Words!',
+  text:'Tap a word, then its picture!',
+  bg:'linear-gradient(135deg,#e3f2fd,#f0f4ff)',
+  isGame:true,gameType:'match',
+  gamePairs:[{word:'Snow',emoji:'❄️'},{word:'Fire',emoji:'🔥'},{word:'Ice',emoji:'🧊'}],
+},
+
+/* ═══════════════════════════════════════════════════════════
+   🌷 SPRING — Months 10–11   The Horse
+═══════════════════════════════════════════════════════════ */
+
+/* 38 */ {
+  title:'The Ice Melts!',
+  bg:'linear-gradient(135deg,#e8f5e9,#a5d6a7)',
+  lines:['One morning something is different. You hear dripping.','The river ice is cracking. A tiny green shoot pokes up.','You made it through winter! One full year almost done!'],
+  season: SEASON_TAG('🌷 Spring Again — Month 10','#66bb6a'),
+  scene: S(<>
+    <div style={{position:'absolute',top:8,right:18,fontSize:60}} className="a-pulse">☀️</div>
+    <div style={{position:'absolute',bottom:0,left:0,right:0,height:55,background:'rgba(33,150,243,.25)',borderRadius:'50% 50% 0 0'}}/>
+    <div style={{position:'absolute',bottom:18,left:22,fontSize:22,color:'#2e7d32'}}>🌱</div>
+    <div style={{position:'absolute',bottom:20,left:65,fontSize:18,animationDelay:'.3s',color:'#2e7d32'}}>🌱</div>
+    <div style={{position:'absolute',bottom:22,left:'40%',fontSize:60}}>🧒</div>
+    <div style={{position:'absolute',bottom:18,right:12,fontSize:55}}>🦊</div>
+  </>,'linear-gradient(to bottom,#87ceeb 40%,#a5d6a7)'),
+},
+
+/* 39 */ {
+  title:'Lesson: Spring Plants',
+  bg:'linear-gradient(135deg,#e8f5e9,#f1f8e9)',
+  lines:['Fox says: "In spring, eat the new young green shoots."','"They are full of good things your body needs after winter."','"Never eat a red or white berry you do not know. Always ask."'],
+  lesson:'Young green spring shoots are almost always safe to eat. Bright red or white unknown berries — never eat without knowing.',
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',right:8,top:28,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',bottom:10,left:35,fontSize:35}} className="a-bounce">🌱</div>
+    <div style={{position:'absolute',bottom:12,left:72,fontSize:30,animationDelay:'.3s'}} className="a-bounce">🌱</div>
+    <div style={{position:'absolute',bottom:8,right:25,fontSize:38}} className="a-bounce">🌿</div>
+  </>),
+},
+
+/* 40 */ {
+  title:'A Strange Sound',
+  bg:'linear-gradient(135deg,#e8f5e9,#f1f8e9)',
+  lines:['A quiet morning. Then a sound you have never heard.','Not an owl. Not a wolf. Not any animal you know.','A deep snort. Slow heavy hooves on the soft spring ground.'],
+  scene: S(<>
+    <div style={{position:'absolute',bottom:0,left:0,fontSize:65}}>🌲</div>
+    <div style={{position:'absolute',bottom:0,right:0,fontSize:60}}>🌲</div>
+    <div style={{position:'absolute',bottom:8,left:'42%',fontSize:40}} className="a-float">❓</div>
+    <div style={{position:'absolute',top:10,right:18,fontSize:28}} className="a-float">❓</div>
+    <div style={{position:'absolute',bottom:22,left:'30%',fontSize:60}}>🧒</div>
+  </>),
+},
+
+/* 41 */ {
+  title:'The Wild Horse!',
+  bg:'linear-gradient(135deg,#f9fbe7,#e8f5e9)',
+  lines:['Between the trees you see it. A wild horse.','Brown and tall and strong and free.','It sees you. It stamps one hoof and flares its nose.'],
+  onEnter:()=>{ sound('neigh'); },
+  scene: S(<>
+    <div style={{position:'absolute',right:8,top:12,fontSize:90}} className="a-wiggle">🐎</div>
+    <div style={{position:'absolute',left:12,bottom:12,fontSize:60}}>🧒</div>
+    <div style={{position:'absolute',left:75,bottom:16,fontSize:55}}>🦊</div>
+    <div style={{position:'absolute',bottom:0,left:0,fontSize:50}}>🌲</div>
+    <div style={{position:'absolute',bottom:5,right:95,fontSize:30}}>🌿</div>
+  </>),
+},
+
+/* 42 */ {
+  title:'Horse Runs Away',
+  bg:'linear-gradient(135deg,#f9fbe7,#f1f8e9)',
+  lines:['You take one small step forward.','The horse rears up on its back legs and turns.','It gallops away into the deep trees. Gone.'],
+  scene: S(<>
+    <div style={{position:'absolute',right:8,top:15,fontSize:80}} className="a-bounce">🐎</div>
+    <div style={{position:'absolute',left:10,top:30,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',right:82,top:18,fontSize:35}}>💨</div>
+    <div style={{position:'absolute',right:55,top:25,fontSize:28}}>💨</div>
+    <div style={{position:'absolute',bottom:0,right:0,fontSize:60}}>🌲</div>
+  </>),
+},
+
+/* 43 */ {
+  title:'Days of Earning Trust',
+  bg:'linear-gradient(135deg,#fff3e0,#ffe0b2)',
+  lines:['Every morning you leave an apple at the same spot.','Every morning you sit very still and say nothing.','Day after day the horse comes a tiny bit closer.'],
+  scene: S(<>
+    <div style={{position:'absolute',left:8,bottom:16,fontSize:60}}>🧒</div>
+    <div style={{position:'absolute',right:18,bottom:18,fontSize:75}}>🐎</div>
+    <div style={{position:'absolute',left:55,bottom:28,fontSize:35}}>🍎</div>
+    <div style={{position:'absolute',top:10,left:28,fontSize:24,color:'#8d6e63',fontFamily:'Fredoka One,cursive',fontWeight:900}}>Day 3...</div>
+    <div style={{position:'absolute',top:35,left:22,fontSize:22,color:'#8d6e63',fontFamily:'Fredoka One,cursive',fontWeight:900}}>Day 7...</div>
+    <div style={{position:'absolute',top:58,left:28,fontSize:20,color:'#8d6e63',fontFamily:'Fredoka One,cursive',fontWeight:900}}>Day 12...</div>
+  </>),
+},
+
+/* 44 GAME */ {
+  title:'Feed the Horse!',
+  text:'Tap each treat to earn Storm\'s trust!',
+  bg:'linear-gradient(135deg,#f9fbe7,#e8f5e9)',
+  isGame:true,gameType:'pick',
+  gameItems:[{name:'Apple',emoji:'🍎'},{name:'Carrot',emoji:'🥕'},{name:'Grass',emoji:'🌾'}],
+},
+
+/* 45 */ {
+  title:'Storm Trusts You',
+  bg:'linear-gradient(135deg,#e8f5e9,#f1f8e9)',
+  lines:['You hold out your open hand and do not move.','The horse walks all the way up and sniffs your palm.','It lets you touch its nose. You name it Storm.'],
+  onEnter:()=>{ sound('neigh'); },
+  lesson:'Earning an animal\'s trust takes days of patience. Sudden moves break trust instantly.',
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:75}}>🐎</div>
+    <div style={{position:'absolute',right:12,top:28,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',right:14,top:20,fontSize:38}}>🍎</div>
+    <div style={{position:'absolute',top:10,left:78,fontSize:35}} className="a-twinkle">💚</div>
+    <div style={{position:'absolute',top:14,right:58,fontSize:28,animationDelay:'.5s'}} className="a-twinkle">💚</div>
+    <div style={{position:'absolute',bottom:5,left:38,fontSize:36}}>🌸</div>
+  </>),
+},
+
+/* 46 */ {
+  title:'Lesson: Horses Know',
+  bg:'linear-gradient(135deg,#f9fbe7,#e8f5e9)',
+  lines:['One morning Storm snorts hard and paws the ground.','Two hours later: a huge storm hits the valley.','Fox grins. "Horses can sense storms long before we can."'],
+  lesson:'Horses have a much better sense of danger than humans. If your horse is scared, pay attention.',
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:15,fontSize:80}} className="a-wiggle">🐎</div>
+    <div style={{position:'absolute',right:8,top:25,fontSize:55}}>🧒</div>
+    <div style={{position:'absolute',right:65,top:25,fontSize:50}}>🦊</div>
+    <div style={{position:'absolute',top:8,right:12,fontSize:50}} className="a-pulse">⛈️</div>
+    <div style={{position:'absolute',bottom:8,left:40,fontSize:28,color:'#e65100',fontWeight:900}}>two hours later!</div>
+  </>),
+},
+
+/* ═══════════════════════════════════════════════════════════
+   ⛵ BUILDING THE BOAT — Month 11–12
+═══════════════════════════════════════════════════════════ */
+
+/* 47 */ {
+  title:'We Must Get Home',
+  bg:'linear-gradient(135deg,#e3f2fd,#e8f5e9)',
+  lines:['Almost one full year. You miss your family so much.','You think of your home every night before you sleep.', '"We have to find our own way home," you tell Fox.'],
+  season: SEASON_TAG('⛵ Month 11 — The Plan','#1565c0'),
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:25,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',right:12,top:28,fontSize:60}}>🦊</div>
+    <div style={{position:'absolute',top:8,left:40,fontSize:45}} className="a-float">🏠</div>
+    <div style={{position:'absolute',top:10,left:88,fontSize:38,animationDelay:'.5s'}} className="a-float">👨</div>
+    <div style={{position:'absolute',bottom:5,left:15,fontSize:38}} className="a-twinkle">💭</div>
+  </>,'linear-gradient(to bottom,#e3f2fd,#bbdefb)'),
+},
+
+/* 48 */ {
+  title:'The Boat Plan',
+  bg:'linear-gradient(135deg,#fff3e0,#ffe0b2)',
+  lines:['Fox spreads leaves on the ground like a map.','He traces the river with his claw. "The river flows to the sea."','"Build a boat. Sail until you find people. They will know where you are."'],
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:60}}>🦊</div>
+    <div style={{position:'absolute',right:8,top:28,fontSize:55}}>🧒</div>
+    <div style={{position:'absolute',top:8,left:'40%',fontSize:50}} className="a-float">⛵</div>
+    <div style={{position:'absolute',bottom:8,left:20,fontSize:38}} className="a-drift">🌊</div>
+    <div style={{position:'absolute',bottom:8,right:18,fontSize:35,animationDelay:'.5s'}} className="a-drift">🌊</div>
+  </>),
+},
+
+/* 49 */ {
+  title:'Lesson: Dry Wood Floats',
+  bg:'linear-gradient(135deg,#e3f2fd,#bbdefb)',
+  lines:['Fox rolls two logs into the river.','One grey dry log floats high. One green fresh log sinks.','Fox says: "Only old grey dry wood is light enough to float."'],
+  lesson:'Old dry grey wood floats. Freshly cut green wood is heavy with water and will sink your boat.',
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',bottom:0,left:0,right:0,height:65,background:'rgba(3,169,244,.3)',borderRadius:'50% 50% 0 0'}}/>
+    <div style={{position:'absolute',bottom:35,left:'30%',fontSize:45}} className="a-float">🪵</div>
+    <div style={{position:'absolute',bottom:8,right:22,fontSize:45}}>🪵</div>
+    <div style={{position:'absolute',bottom:42,left:'28%',fontSize:20,color:'#1565c0',fontWeight:900}}>floats!</div>
+    <div style={{position:'absolute',bottom:5,right:19,fontSize:18,color:'#b71c1c',fontWeight:900}}>sinks!</div>
+  </>,'linear-gradient(to bottom,#e3f2fd,#bbdefb)'),
+},
+
+/* 50 */ {
+  title:'The Logs Are Too Heavy!',
+  bg:'linear-gradient(135deg,#4e342e,#6d4c41)',
+  lines:['You find huge old dry fallen trees.','But they are enormous. You pull and pull. Nothing moves.','Your heart sinks. "We can never move these," you say.'],
+  scene: S(<>
+    <div style={{position:'absolute',left:5,top:30,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',left:65,top:28,fontSize:60}}>🦊</div>
+    <div style={{position:'absolute',bottom:12,left:0,right:0,fontSize:55,textAlign:'center'}}>🪵</div>
+    <div style={{position:'absolute',top:8,right:12,fontSize:40}}>😰</div>
+    <div style={{position:'absolute',bottom:5,left:30,fontSize:24,fontFamily:'Fredoka One,cursive',
+      color:'#ffe082',fontWeight:900}}>too heavy!</div>
+  </>,'linear-gradient(to bottom,#4e342e,#6d4c41)'),
+},
+
+/* 51 */ {
+  title:'Storm to the Rescue!',
+  bg:'linear-gradient(135deg,#e8f5e9,#f1f8e9)',
+  lines:['You sit down feeling very sad and lost.','Then Storm trots over and nudges your shoulder hard.', '"THE HORSE!" Fox gasps. "Storm can PULL the logs!"'],
+  onEnter:()=>{ sound('neigh'); },
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:20,fontSize:75}} className="a-bounce">🐎</div>
+    <div style={{position:'absolute',right:12,top:28,fontSize:60}}>🧒</div>
+    <div style={{position:'absolute',right:68,bottom:12,fontSize:55}}>🦊</div>
+    <div style={{position:'absolute',top:8,right:18,fontSize:40}} className="a-twinkle">💡</div>
+    <div style={{position:'absolute',bottom:0,left:0,fontSize:45}}>🌿</div>
+  </>),
+},
+
+/* 52 */ {
+  title:'"Without the Horse..."',
+  bg:'linear-gradient(135deg,#263238,#37474f)',
+  lines:['You tie your rope to Storm\'s strong neck.','Storm leans forward and the huge log slides along the ground.', '"If we had not found Storm," Fox says, "we could never do this."'],
+  scene: S(<>
+    <div style={{position:'absolute',left:5,top:18,fontSize:75}} className="a-drift">🐎</div>
+    <div style={{position:'absolute',left:82,top:22,fontSize:35}}>🪢</div>
+    <div style={{position:'absolute',bottom:8,left:0,right:0,fontSize:55,textAlign:'center'}} className="a-drift">🪵</div>
+    <div style={{position:'absolute',top:8,right:10,fontSize:28,color:'#fff9c4',fontWeight:900}}>PULL!</div>
+    <div style={{position:'absolute',bottom:55,right:10,fontSize:50}}>🧒</div>
+  </>,'linear-gradient(to bottom,#263238,#37474f)'),
+},
+
+/* 53 */ {
+  title:'Lesson: Use Your Blanket',
+  bg:'linear-gradient(135deg,#e3f2fd,#bbdefb)',
+  lines:['Fox says: "You packed a blanket. Do you still have it?"','You pull out the blanket from your bag. Still there!','"That IS your sail," Fox grins. "You packed it on day one."'],
+  lesson:'Every item you pack matters. Your blanket becomes your sail. Always think about what each thing could do.',
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:22,fontSize:70}}>🦊</div>
+    <div style={{position:'absolute',right:8,top:22,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',right:10,top:15,fontSize:45}}>🛏️</div>
+    <div style={{position:'absolute',top:8,right:52,fontSize:35}} className="a-twinkle">→</div>
+    <div style={{position:'absolute',top:8,right:12,fontSize:38}}>🏳️</div>
+    <div style={{position:'absolute',bottom:8,left:42,fontSize:28,color:'#1565c0',fontWeight:900,fontFamily:'Fredoka One,cursive'}}>your sail!</div>
+  </>,'linear-gradient(to bottom,#e3f2fd,#bbdefb)'),
+},
+
+/* 54 GAME */ {
+  title:'Build the Boat!',
+  text:'Tap each step to build the boat!',
+  bg:'linear-gradient(135deg,#e3f2fd,#bbdefb)',
+  isGame:true,gameType:'build',
+  gameSteps:[
+    {label:'Dry Logs',emoji:'🪵'},
+    {label:'Hull Shape',emoji:'🛶'},
+    {label:'Tall Mast',emoji:'🪵'},
+    {label:'Blanket Sail',emoji:'🏳️'},
+    {label:'Boat Done!',emoji:'⛵'},
+  ],
+},
+
+/* ═══════════════════════════════════════════════════════════
+   🌊 THE JOURNEY HOME — Month 12
+═══════════════════════════════════════════════════════════ */
+
+/* 55 */ {
+  title:'Goodbye Forest Friends',
+  bg:'linear-gradient(135deg,#e8f5e9,#f1f8e9)',
+  lines:['You hug Fox for a very long time. He smells like pine.','Deer and Rabbit press close. Rabbit licks your hand.','Storm stands at the water. He watches you go.'],
+  season: SEASON_TAG('🌊 Month 12 — Going Home','#0288d1'),
+  scene: S(<>
+    <div style={{position:'absolute',left:5,top:18,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',left:65,top:22,fontSize:60}}>🦊</div>
+    <div style={{position:'absolute',right:5,top:28,fontSize:50}}>🐰</div>
+    <div style={{position:'absolute',right:52,bottom:5,fontSize:48}}>🦌</div>
+    <div style={{position:'absolute',bottom:8,left:0,fontSize:65}}>🐎</div>
+    <div style={{position:'absolute',top:8,left:38,fontSize:32}} className="a-float">💚</div>
+    <div style={{position:'absolute',top:12,right:28,fontSize:26,animationDelay:'.5s'}} className="a-float">💚</div>
+  </>),
+},
+
+/* 56 */ {
+  title:'Set Sail!',
+  bg:'linear-gradient(135deg,#e3f2fd,#b3e5fc)',
+  lines:['You push off from the bank into the cold river.','The blanket sail catches the wind and pulls you forward.','The forest gets smaller behind you. You are really going.'],
+  onEnter:()=>{ sound('splash'); },
+  scene: S(<>
+    <div style={{position:'absolute',bottom:0,left:0,right:0,height:75,background:'rgba(3,169,244,.35)',borderRadius:'50% 50% 0 0'}}/>
+    <div style={{position:'absolute',bottom:25,left:'30%',fontSize:70}} className="a-drift">⛵</div>
+    <div style={{position:'absolute',bottom:8,left:8,fontSize:50}}>🦊</div>
+    <div style={{position:'absolute',bottom:8,left:55,fontSize:45}}>🐰</div>
+    <div style={{position:'absolute',bottom:10,right:8,fontSize:55}}>🐎</div>
+    <div style={{position:'absolute',top:10,left:18,fontSize:30}} className="a-float">☁️</div>
+  </>,'linear-gradient(to bottom,#87ceeb,#b3e5fc)'),
+},
+
+/* 57 */ {
+  title:'The River Becomes the Sea',
+  bg:'linear-gradient(135deg,#1a237e,#37474f)',
+  lines:['The river gets wider. Then wider. Then enormous.','The water becomes salty. Waves crash the sides of the boat.','You are on the open sea. No land anywhere.'],
+  scene: S(<>
+    <div style={{position:'absolute',bottom:22,left:'25%',fontSize:65}} className="a-sway">⛵</div>
+    <div style={{position:'absolute',bottom:0,left:0,right:0,height:75,background:'rgba(3,155,229,.4)',borderRadius:'40% 60% 0 0'}}/>
+    <div style={{position:'absolute',bottom:55,left:12,fontSize:40}} className="a-drift">🌊</div>
+    <div style={{position:'absolute',bottom:45,right:18,fontSize:35,animationDelay:'.5s'}} className="a-drift">🌊</div>
+    <div style={{position:'absolute',top:10,left:18,fontSize:38}} className="a-float">☁️</div>
+    <div style={{position:'absolute',top:14,right:22,fontSize:30,animationDelay:'.5s'}} className="a-float">☁️</div>
+  </>,'linear-gradient(to bottom,#1a237e,#37474f)'),
+},
+
+/* 58 */ {
+  title:'Storm at Sea!',
+  bg:'linear-gradient(135deg,#1a237e,#37474f)',
+  lines:['The sky turns black. Waves grow as tall as trees.','The boat pitches left and right. You hold on tight.','Then just as fast as it came — the storm passes.'],
+  onEnter:()=>{ sound('wind'); },
+  scene: S(<>
+    <div style={{position:'absolute',top:8,left:8,fontSize:65}} className="a-pulse">⛈️</div>
+    <div style={{position:'absolute',top:5,right:8,fontSize:55,animationDelay:'.3s'}} className="a-pulse">🌩️</div>
+    <div style={{position:'absolute',bottom:22,left:'28%',fontSize:65}} className="a-sway">⛵</div>
+    <div style={{position:'absolute',bottom:0,left:0,right:0,height:65,background:'rgba(3,155,229,.5)',borderRadius:'40% 60% 0 0'}}/>
+    <div style={{position:'absolute',bottom:52,right:18,fontSize:40}} className="a-drift">🌊</div>
+  </>,'linear-gradient(to bottom,#1a237e,#37474f)'),
+},
+
+/* 59 */ {
+  title:'LAND!!!',
+  bg:'linear-gradient(135deg,#e8f5e9,#a5d6a7)',
+  lines:['The sun comes out. You see a dark shape far away.','You stare and stare. It gets bigger. It IS land!','You paddle with your hands as hard as you can.'],
+  scene: S(<>
+    <div style={{position:'absolute',top:8,right:18,fontSize:60}} className="a-pulse">🌞</div>
+    <div style={{position:'absolute',bottom:16,left:'22%',fontSize:65}} className="a-drift">⛵</div>
+    <div style={{position:'absolute',bottom:0,right:0,fontSize:65}}>🏔️</div>
+    <div style={{position:'absolute',bottom:5,right:55,fontSize:50}}>🌲</div>
+    <div style={{position:'absolute',bottom:0,left:0,right:0,height:55,background:'rgba(3,169,244,.3)',borderRadius:'40% 40% 0 0'}}/>
+  </>,'linear-gradient(to bottom,#87ceeb,#a5d6a7)'),
+},
+
+/* 60 GAME */ {
+  title:'Spell It!',
+  text:'Tap the letters to spell the word!',
+  bg:'linear-gradient(135deg,#e3f2fd,#bbdefb)',
+  isGame:true,gameType:'spell',gameWord:'BOAT',
+},
+
+/* 61 */ {
+  title:'Where Are We?',
+  bg:'linear-gradient(135deg,#fff3e0,#ffe0b2)',
+  lines:['You pull the boat onto a rocky beach and walk up to a house.','A woman opens the door. You take a deep breath.', '"Please," you say. "We have been lost for a whole year. Where are we?"'],
+  scene: S(<>
+    <div style={{position:'absolute',left:8,top:28,fontSize:65}}>🧒</div>
+    <div style={{position:'absolute',right:8,top:22,fontSize:60}}>👩</div>
+    <div style={{position:'absolute',right:8,bottom:0,fontSize:55}}>🏡</div>
+    <div style={{position:'absolute',left:65,top:18,background:'white',borderRadius:20,padding:'4px 10px',
+      fontSize:15,fontWeight:900,fontFamily:'Fredoka One,cursive',border:'2px solid #ffe082'}}>where?? 🗺️</div>
+  </>),
+},
+
+/* 62 */ {
+  title:'YOU ARE IN CANADA!',
+  bg:'linear-gradient(135deg,#e8f5e9,#f1f8e9)',
+  lines:['The woman smiles a very big smile.', '"You are in the forests of northern Canada!"','Your mouth falls open. Canada. That is so far from home!'],
+  scene: S(<>
+    <div style={{position:'absolute',top:8,right:18,fontSize:60}} className="a-bounce">🍁</div>
+    <div style={{position:'absolute',top:12,left:12,fontSize:55}} className="a-bounce">🇨🇦</div>
+    <div style={{position:'absolute',bottom:10,left:16,fontSize:60}}>🧒</div>
+    <div style={{position:'absolute',bottom:8,left:80,fontSize:55}} className="a-bounce">😱</div>
+    <div style={{position:'absolute',top:14,left:'42%',fontSize:28,fontFamily:'Fredoka One,cursive',
+      fontWeight:900,color:'#c62828'}}>CANADA!!</div>
+  </>),
+},
+
+/* 63 */ {
+  title:'The Train Station',
+  bg:'linear-gradient(135deg,#e3f2fd,#bbdefb)',
+  lines:['The woman drives you to a big warm train station.', '"This train goes east across all of Canada," she says.','She buys you a ticket. "You will be home in two days."'],
+  scene: S(<>
+    <div style={{position:'absolute',bottom:8,left:8,fontSize:55}}>🏛️</div>
+    <div style={{position:'absolute',bottom:0,right:0,left:'30%',height:50,background:'#795548',borderRadius:'4px 4px 0 0'}}/>
+    <div style={{position:'absolute',bottom:8,left:'32%',fontSize:55}} className="a-bounce">🚂</div>
+    <div style={{position:'absolute',bottom:8,right:10,fontSize:60}}>🧒</div>
+    <div style={{position:'absolute',top:10,right:18,fontSize:38}}>🎫</div>
+  </>,'linear-gradient(to bottom,#e3f2fd,#bbdefb)'),
+},
+
+/* 64 GAME */ {
+  title:'Train Words!',
+  text:'Tap a word, then its picture!',
+  bg:'linear-gradient(135deg,#e3f2fd,#e8f5e9)',
+  isGame:true,gameType:'match',
+  gamePairs:[{word:'Train',emoji:'🚂'},{word:'Track',emoji:'🛤️'},{word:'Town',emoji:'🏘️'}],
+},
+
+/* 65 */ {
+  title:'Across Canada!',
+  bg:'linear-gradient(135deg,#e3f2fd,#bbdefb)',
+  lines:['The train moves slowly at first, then very fast.','Mountains. Then forests. Then lakes. Then cities.','You press your face to the cold glass and watch it all pass.'],
+  onEnter:()=>{ sound('horn'); },
+  scene: S(<>
+    <div style={{position:'absolute',top:20,left:0,right:0,height:25,background:'#795548',opacity:.25}}/>
+    <div style={{position:'absolute',top:8,left:'25%',fontSize:70}} className="a-drift">🚂</div>
+    <div style={{position:'absolute',bottom:5,left:8,fontSize:45}}>🏔️</div>
+    <div style={{position:'absolute',bottom:8,right:8,fontSize:50}}>🌲</div>
+    <div style={{position:'absolute',bottom:12,left:'38%',fontSize:55}}>🧒</div>
+  </>,'linear-gradient(to bottom,#e3f2fd,#bbdefb)'),
+},
+
+/* 66 */ {
+  title:'HOME!!!',
+  bg:'linear-gradient(135deg,#fff9c4,#fffde7)',
+  lines:['The train stops. You step out. You know this street!','Your family is running down it toward you.','Your mum holds you for so long neither of you can speak.'],
+  scene: S(<>
+    <div style={{position:'absolute',bottom:8,left:8,fontSize:60}}>🏠</div>
+    <div style={{position:'absolute',bottom:14,left:68,fontSize:55}} className="a-bounce">🧒</div>
+    <div style={{position:'absolute',bottom:8,right:10,fontSize:50,animationDelay:'.3s'}} className="a-bounce">👨</div>
+    <div style={{position:'absolute',bottom:6,right:58,fontSize:48,animationDelay:'.5s'}} className="a-bounce">👩</div>
+    <div style={{position:'absolute',top:16,right:16,fontSize:38}} className="a-twinkle">⭐</div>
+    <div style={{position:'absolute',top:10,left:55,fontSize:30,animationDelay:'.4s'}} className="a-twinkle">🌟</div>
+  </>,'linear-gradient(to bottom,#fff9c4,#fffde7)'),
+},
+
+/* 67 */ {
+  title:'YOU DID IT! 🎉',
+  bg:'linear-gradient(135deg,#fce4ec,#fff3e0)',
+  lines:['One whole year. Every season. You survived them all.','You found Storm. You built a boat. You sailed the sea.','You are brave. You are clever. And you know the forest now.'],
+  scene: S(<>
+    <div style={{position:'absolute',top:5,left:8,fontSize:45}} className="a-twinkle">🌟</div>
+    <div style={{position:'absolute',top:8,right:8,fontSize:50,animationDelay:'.3s'}} className="a-twinkle">🎉</div>
+    <div style={{position:'absolute',top:10,left:'43%',fontSize:35,animationDelay:'.6s'}} className="a-twinkle">🎊</div>
+    <div style={{position:'absolute',bottom:5,left:5,fontSize:55}} className="a-bounce">🦊</div>
+    <div style={{position:'absolute',bottom:8,left:60,fontSize:65,animationDelay:'.2s'}} className="a-bounce">🧒</div>
+    <div style={{position:'absolute',bottom:5,right:5,fontSize:50,animationDelay:'.4s'}} className="a-bounce">🐰</div>
+    <div style={{position:'absolute',bottom:5,left:'37%',fontSize:60,animationDelay:'.3s'}} className="a-bounce">🐎</div>
+  </>,'linear-gradient(to bottom,#fce4ec,#fff3e0)'),
+},
+
+      ]; /* end pages */
+
+      const songPlayed = React.useRef(false);
+      useEffect(() => {
+        if (page === pages.length - 1 && !songPlayed.current) {
+          songPlayed.current = true;
+          setTimeout(playSong, 600);
+          setTimeout(() => {
+            try {
+              speechSynthesis.cancel();
+              const say = () => {
+                const u = new SpeechSynthesisUtterance('You did it! You did it!');
+                u.pitch = 1.3; u.rate = 0.8; u.volume = 1;
+                const voices = speechSynthesis.getVoices();
+                const pick = voices.find(v => /google.*english/i.test(v.name))
+                  || voices.find(v => v.lang === 'en-US' && /female|zira|susan|samantha|karen|moira/i.test(v.name))
+                  || voices.find(v => v.lang.startsWith('en'));
+                if (pick) u.voice = pick;
+                speechSynthesis.speak(u);
+              };
+              if (speechSynthesis.getVoices().length) say();
+              else speechSynthesis.onvoiceschanged = say;
+            } catch(e) {}
+          }, 1800);
+        }
+      }, [page]);
+
+      useEffect(() => {
+        const cur = pages[page];
+        if (cur.onEnter && !showGame) cur.onEnter();
+      }, [page, showGame]);
+
+      const complete = () => { setShowGame(false); goPage(page + 1); };
+      const cur = pages[page];
+      const dark = ['1a237e','263238','546e7a','4e342e','37474f'].some(c => cur.bg.includes(c));
+
+      return (
+        <>
+          <style>{STYLES}</style>
+          <div style={{maxWidth:480,margin:'0 auto',padding:12,fontFamily:'Nunito,sans-serif',background:'#fafafa',minHeight:'100vh'}}>
+
+            <div style={{background:'white',border:'3px solid #e0d5c8',borderRadius:14,
+              padding:'10px 14px',marginBottom:12,display:'flex',alignItems:'center',gap:8}}>
+              <span style={{fontSize:13,fontWeight:800,color:'#8d6e63'}}>BAG:</span>
+              <div style={{fontSize:24,display:'flex',gap:4,flexWrap:'wrap'}}>
+                {inventory.length===0 && <span style={{fontSize:13,color:'#bbb'}}>empty</span>}
+                {inventory.map((item,i)=><span key={i}>{EMOJIS[item]||'?'}</span>)}
+              </div>
+            </div>
+
+            <div key={pageKey} className="a-fadeIn">
+              {showGame ? (
+                <div style={{background:'white',borderRadius:18,border:'3px solid #e0d5c8',padding:20}}>
+                  <h2 style={{textAlign:'center',fontSize:24,fontFamily:'Fredoka One,cursive',
+                    color:'#e65100',margin:'0 0 16px'}}>{cur.title}</h2>
+                  {gameType==='match' && <MatchGame onComplete={complete} pairs={gamePairs}/>}
+                  {gameType==='spell' && <SpellGame onComplete={complete} word={gameWord}/>}
+                  {gameType==='pick'  && <PickGame  onComplete={complete} items={gameItems}/>}
+                  {gameType==='build' && <BuildGame onComplete={complete} steps={gameSteps}/>}
+                  {gameType==='word'  && <WordGame  onComplete={complete}/>}
+                  {gameType==='find'  && <FindGame  onComplete={complete}/>}
+                </div>
+              ) : (
+                <>
+                  <div
+                    onClick={()=>{ if(cur.lines&&lineIdx<cur.lines.length-1){ sound('tap'); setLineIdx(l=>l+1); } }}
+                    style={{background:cur.bg,borderRadius:18,padding:'18px 18px 14px',
+                      marginBottom:14,border:'3px solid rgba(0,0,0,0.06)',boxShadow:'0 2px 12px rgba(0,0,0,0.07)',
+                      cursor:cur.lines&&lineIdx<cur.lines.length-1?'pointer':'default'}}>
+                    {cur.season && <div style={{textAlign:'center'}}>{cur.season}</div>}
+                    <h2 style={{fontFamily:'Fredoka One,cursive',fontSize:27,margin:'6px 0 10px',
+                      color:dark?'#fff9c4':'#4e342e',textAlign:'center'}}>
+                      {cur.title}
+                    </h2>
+                    {cur.lines ? (
+                      <div>
+                        {cur.lines.slice(0,lineIdx+1).map((line,i)=>(
+                          <p key={i} className={i===lineIdx?'a-fadeIn':''}
+                            style={{fontSize:19,lineHeight:1.65,margin:i>0?'8px 0 0':0,
+                              textAlign:'center',fontWeight:700,color:dark?'#fff':'#6d4c41'}}>
+                            {line}
+                          </p>
+                        ))}
+                        {cur.lesson && lineIdx===cur.lines.length-1 && LESSON_BOX(cur.lesson, dark)}
+                        {lineIdx<cur.lines.length-1 && (
+                          <p style={{textAlign:'center',marginTop:12,fontSize:14,
+                            color:dark?'rgba(255,255,255,0.5)':'rgba(0,0,0,0.25)',fontWeight:700}}>
+                            tap for more…
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p style={{fontSize:19,lineHeight:1.65,margin:0,textAlign:'center',
+                        fontWeight:700,color:dark?'#fff':'#6d4c41'}}>
+                        {cur.text}
+                      </p>
+                    )}
+                  </div>
+
+                  {cur.scene && <div style={{marginBottom:14}}>{cur.scene}</div>}
+
+                  {cur.isGame && (
+                    <button onClick={()=>{
+                        sound('tap');
+                        setShowGame(true);
+                        setGameType(cur.gameType);
+                        setGameWord(cur.gameWord||'CAMP');
+                        setGameItems(cur.gameItems||null);
+                        setGamePairs(cur.gamePairs||null);
+                        setGameSteps(cur.gameSteps||null);
+                      }}
+                      style={{width:'100%',padding:'18px',fontSize:22,fontWeight:900,
+                        fontFamily:'Fredoka One,cursive',borderRadius:14,border:'none',
+                        background:'linear-gradient(135deg,#7b1fa2,#9c27b0)',
+                        color:'white',cursor:'pointer',boxShadow:'0 4px 0 #4a148c',
+                        display:'flex',alignItems:'center',justifyContent:'center',gap:8}}>
+                      🎮 Play the Game!
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+
+            {!showGame && (
+              <div style={{display:'flex',gap:10,marginTop:14,alignItems:'center'}}>
+                <button onClick={()=>goPage(Math.max(0,page-1))} disabled={page===0}
+                  style={{flex:1,padding:14,fontSize:18,fontWeight:800,
+                    fontFamily:'Fredoka One,cursive',borderRadius:12,border:'3px solid #ddd',
+                    background:'white',opacity:page===0?.4:1,cursor:page===0?'not-allowed':'pointer'}}>
+                  ← Back
+                </button>
+                <div style={{fontSize:14,fontWeight:700,color:'#8d6e63',textAlign:'center',flex:.6,whiteSpace:'nowrap'}}>
+                  {page+1} / {pages.length}
+                </div>
+                {(()=>{
+                  const more = cur.lines&&lineIdx<cur.lines.length-1;
+                  const atEnd = page===pages.length-1;
+                  return (
+                    <button
+                      onClick={()=>{ if(more){ sound('tap'); setLineIdx(l=>l+1); } else goPage(Math.min(pages.length-1,page+1)); }}
+                      style={{flex:1,padding:14,fontSize:18,fontWeight:800,
+                        fontFamily:'Fredoka One,cursive',borderRadius:12,border:'3px solid #ddd',
+                        background:more?'#fff3e0':'white',
+                        opacity:atEnd?.4:1,cursor:atEnd?'not-allowed':'pointer'}}>
+                      {more?'More! →':'Next →'}
+                    </button>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+        </>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<Story />);
+  </script>
+</body>
+</html>
